@@ -59,4 +59,18 @@ class TriageResult(models.Model):
     escalated = models.BooleanField(default=False, help_text="Strong tier was used")
     model_path = models.JSONField(default=list, help_text="Models consulted, in order")
     total_cost_usd = models.DecimalField(max_digits=10, decimal_places=6, default=0)
+    precedents = models.JSONField(default=list, help_text="Similar confirmed alerts shown to the model")
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class AnalystFeedback(models.Model):
+    """A human analyst's final call on an alert. Ground truth for accuracy and memory."""
+
+    alert = models.OneToOneField(Alert, on_delete=models.CASCADE, related_name="feedback")
+    verdict = models.CharField(max_length=32, choices=TriageResult.Verdict.choices)
+    model_verdict = models.CharField(max_length=32, help_text="Vigil's verdict at feedback time")
+    agreed = models.BooleanField()
+    analyst = models.CharField(max_length=128)
+    note = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
