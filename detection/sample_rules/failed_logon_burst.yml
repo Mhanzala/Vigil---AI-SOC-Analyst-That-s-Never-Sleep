@@ -1,0 +1,21 @@
+title: Burst of Failed Logons From a Single Source
+id: fb497c50-3b69-43c0-a205-8435460ff9fb
+status: experimental
+description: Detects many failed Windows logons from one source address in a short period, indicating password guessing or spraying.
+author: Vigil
+date: 2026-12-13
+tags:
+    - attack.credential_access
+    - attack.t1110
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID: 4625
+    timeframe: 5m
+    condition: selection | count() by IpAddress > 20
+falsepositives:
+    - Misconfigured services retrying with an expired password
+    - Users with a cached old password on a mobile device
+level: medium

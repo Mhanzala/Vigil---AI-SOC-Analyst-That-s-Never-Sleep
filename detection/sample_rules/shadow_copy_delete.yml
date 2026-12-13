@@ -1,0 +1,22 @@
+title: Shadow Copy Deletion via Vssadmin
+id: 1adab3a9-869a-44ab-8322-d46001d5123c
+status: experimental
+description: Detects deletion of volume shadow copies, typically performed by ransomware before encryption.
+author: Vigil
+date: 2026-12-13
+tags:
+    - attack.impact
+    - attack.t1490
+logsource:
+    category: process_creation
+    product: windows
+detection:
+    selection:
+        Image|endswith: '\vssadmin.exe'
+        CommandLine|contains|all:
+            - 'delete'
+            - 'shadows'
+    condition: selection
+falsepositives:
+    - Rare; manual storage maintenance by administrators
+level: critical

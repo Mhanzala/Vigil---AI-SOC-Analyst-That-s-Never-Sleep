@@ -1,0 +1,25 @@
+title: Suspicious LSASS Process Memory Access
+id: 429b3f30-f90e-441e-9bb1-28bf0301398c
+status: experimental
+description: Detects a process opening LSASS with memory-read access rights, as done by credential dumping tools.
+author: Vigil
+date: 2026-12-13
+tags:
+    - attack.credential_access
+    - attack.t1003.001
+logsource:
+    category: process_access
+    product: windows
+detection:
+    selection:
+        TargetImage|endswith: '\lsass.exe'
+        GrantedAccess|contains:
+            - '0x1010'
+            - '0x1410'
+            - '0x1fffff'
+    filter_system:
+        SourceImage|startswith: 'C:\Windows\System32\'
+    condition: selection and not filter_system
+falsepositives:
+    - Endpoint security and EDR agents
+level: high

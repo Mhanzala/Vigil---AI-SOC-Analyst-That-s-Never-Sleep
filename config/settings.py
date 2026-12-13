@@ -30,6 +30,7 @@ INSTALLED_APPS = [
     "llm",
     "triage",
     "memory",
+    "detection",
 ]
 
 MIDDLEWARE = [
