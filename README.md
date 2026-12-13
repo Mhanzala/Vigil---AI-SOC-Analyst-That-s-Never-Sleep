@@ -6,6 +6,7 @@ Automated first-line triage of security alerts. Alerts come in from a SIEM/EDR w
 
 ```
 POST /api/alerts/ingest ──► Celery: triage_alert
+  rule_context (Sigma rule + MITRE ATT&CK) ─►
   extract_iocs ─► enrich (VirusTotal · AbuseIPDB · GreyNoise, Redis-cached)
               ─► recall (pgvector: analyst-confirmed similar alerts)
               ─► fast_triage ─┬─ confident ───────────────────────► finalize
@@ -21,6 +22,26 @@ Safety rails:
 - Alert content is fenced as untrusted data, because log content can be written by an attacker to try prompt injection.
 - Unparseable model output becomes `needs_review`.
 - A critical alert is never auto-closed as a false positive unless the strong tier has agreed.
+
+## Detection rules and MITRE ATT&CK
+
+Vigil matches each alert to the Sigma rule that fired (by Sigma `id`, then by title) and gives the
+model three things from it: the rule's intent, its documented false positives, and its ATT&CK mapping.
+"Is this the backup agent the rule warns about, or a real attacker?" is exactly the question an analyst asks.
+
+- A rule's `level` can **raise** an alert's effective severity (a `critical` rule forces escalation),
+  but it never lowers it.
+- Verdicts carry ATT&CK techniques: the rule's techniques first, then any extra ones the model gives.
+  Once the full ATT&CK catalogue is imported, technique IDs the model invents are dropped.
+- `GET /api/metrics` lists the most common techniques among confirmed malicious alerts.
+
+```bash
+# Five sample rules load automatically on start. To load the full SigmaHQ library:
+git clone --depth 1 https://github.com/SigmaHQ/sigma
+docker compose exec web python manage.py import_sigma sigma/rules
+# Full ATT&CK catalogue (enterprise-attack.json from github.com/mitre/cti):
+docker compose exec web python manage.py import_attack enterprise-attack.json
+```
 
 ## Learning from analysts
 
@@ -70,11 +91,12 @@ The tests run fully offline using a mock model and fake intel provider. They cov
 | `llm` | Provider abstraction, tier router, `LLMCall` cost ledger |
 | `triage` | Prompts, verdict parsing, LangGraph graph, persistence |
 | `memory` | Alert embeddings, pgvector store, precedent recall |
+| `detection` | Sigma rule library, ATT&CK catalogue, importers |
 
 ## Next
 
 1. ~~pgvector memory + analyst feedback loop~~ (v0.2.0)
-2. Sigma rule context injected into prompts
+2. ~~Sigma rule context + ATT&CK mapping~~ (v0.3.0)
 3. Connectors: Wazuh, Microsoft Sentinel, Elastic
 4. Dashboard (queue, verdict mix, cost per alert, escalation rate)
 5. Multi-tenant orgs + API keys per tenant
