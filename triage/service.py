@@ -40,6 +40,8 @@ def run_triage(alert: Alert) -> TriageResult:
                 model_path=state.get("model_path", []),
                 total_cost_usd=Decimal(str(round(state.get("cost_usd", 0), 6))),
                 precedents=state.get("precedents", []),
+                sigma_rule_id=(state.get("rule") or {}).get("id"),
+                effective_severity=state["alert"]["severity"],
             ),
         )
         alert.status = Alert.Status.TRIAGED

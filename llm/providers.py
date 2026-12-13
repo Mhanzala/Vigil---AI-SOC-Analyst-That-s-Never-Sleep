@@ -112,9 +112,10 @@ class MockProvider(LLMProvider):
         else:
             out = dict(verdict="needs_review", confidence=0.45, priority=3,
                        summary="Insufficient evidence for a confident verdict.")
+        rt = re.search(r"RULE_TECHNIQUES:([^\n]*)", user)
         out.update(reasoning=f"[mock:{self.model}] score={score}",
                    recommended_actions=["Review source host activity"],
-                   mitre_techniques=[])
+                   mitre_techniques=rt.group(1).split() if rt else [])
         text = json.dumps(out)
         return LLMResponse(text, len(system + user) // 4, len(text) // 4)
 

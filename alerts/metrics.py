@@ -44,4 +44,23 @@ def compute_metrics() -> dict:
         "missed_threat_rate": rate(missed, actual_tp),
         "false_alarms": false_alarms,
         "confusion": {f"{m}->{a}": c for (m, a), c in sorted(Counter(fb).items())},
+        "top_attack_techniques": _top_techniques(),
     }
+
+
+def _top_techniques(limit: int = 10) -> list[dict]:
+    """Most frequent ATT&CK techniques among alerts judged malicious (by an analyst if
+    reviewed, otherwise by Vigil)."""
+    counts: Counter = Counter()
+    names: dict[str, str] = {}
+    rows = TriageResult.objects.select_related("alert__feedback").only(
+        "verdict", "mitre_techniques", "alert__feedback__verdict")
+    for t in rows.iterator():
+        fb = getattr(t.alert, "feedback", None)
+        if (fb.verdict if fb else t.verdict) != "true_positive":
+            continue
+        for tech in t.mitre_techniques or []:
+            if isinstance(tech, dict) and tech.get("id"):
+                counts[tech["id"]] += 1
+                names.setdefault(tech["id"], tech.get("name", ""))
+    return [{"id": i, "name": names[i], "count": c} for i, c in counts.most_common(limit)]

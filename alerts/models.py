@@ -55,11 +55,15 @@ class TriageResult(models.Model):
     summary = models.TextField()
     reasoning = models.TextField(blank=True)
     recommended_actions = models.JSONField(default=list)
-    mitre_techniques = models.JSONField(default=list)
+    mitre_techniques = models.JSONField(default=list, help_text='[{"id","name","tactics"}]')
     escalated = models.BooleanField(default=False, help_text="Strong tier was used")
     model_path = models.JSONField(default=list, help_text="Models consulted, in order")
     total_cost_usd = models.DecimalField(max_digits=10, decimal_places=6, default=0)
     precedents = models.JSONField(default=list, help_text="Similar confirmed alerts shown to the model")
+    sigma_rule = models.ForeignKey("detection.SigmaRule", null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name="triage_results")
+    effective_severity = models.PositiveSmallIntegerField(null=True, blank=True,
+                                                          help_text="After rule-level adjustment")
     created_at = models.DateTimeField(auto_now_add=True)
 
 

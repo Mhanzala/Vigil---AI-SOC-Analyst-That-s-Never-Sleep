@@ -1,6 +1,6 @@
 """LangGraph triage loop.
 
-    extract_iocs -> enrich -> recall -> fast_triage --(confident)--> finalize
+    rule_context -> extract_iocs -> enrich -> recall -> fast_triage --(confident)--> finalize
                                          \\--(unsure / high severity, within budget)--> strong_triage -> finalize
 """
 from __future__ import annotations
@@ -31,6 +31,31 @@ class TriageState(TypedDict, total=False):
     model_path: list[str]
     escalated: bool
     precedents: list[dict]
+    rule: dict | None
+
+
+def node_rule_context(state: TriageState) -> TriageState:
+    """Attach the Sigma rule that fired (if known) and its ATT&CK mapping.
+    A rule's level can raise, never lower, the alert's effective severity."""
+    from detection.attack import resolve
+    from detection.sigma import find_rule
+
+    a = state["alert"]
+    rule = find_rule(a.get("rule_id", ""), a["title"])
+    if not rule:
+        return {"rule": None}
+    info = {
+        "id": rule.id, "title": rule.title, "level": rule.level,
+        "description": rule.description[:1000],
+        "falsepositives": rule.falsepositives[:10],
+        "techniques": resolve(rule.techniques, keep_unknown=True),
+        "tactics": rule.tactics,
+    }
+    alert = dict(a)
+    if rule.severity and rule.severity > a["severity"]:
+        alert["severity"] = rule.severity
+        alert["severity_raised_by_rule"] = True
+    return {"rule": info, "alert": alert}
 
 
 def node_extract(state: TriageState) -> TriageState:
@@ -70,7 +95,7 @@ def node_recall(state: TriageState) -> TriageState:
 
 def _run_tier(state: TriageState, tier: str, first_pass: dict | None = None) -> tuple[dict, float, str]:
     prompt = build_user_prompt(state["alert"], state.get("enrichments", []), first_pass,
-                               precedents=state.get("precedents", []))
+                               precedents=state.get("precedents", []), rule=state.get("rule"))
     resp = router.complete(tier, SYSTEM, prompt, alert_id=state["alert"].get("id"))
     return parse_verdict(resp.text), resp.cost_usd, resp.spec
 
@@ -99,15 +124,34 @@ def should_escalate(state: TriageState) -> str:
     if not reasons:
         return "finalize"
     prompt_chars = len(build_user_prompt(state["alert"], state.get("enrichments", []), fast,
-                                         precedents=state.get("precedents", []))) + len(SYSTEM)
+                                         precedents=state.get("precedents", []),
+                                         rule=state.get("rule"))) + len(SYSTEM)
     projected = state.get("cost_usd", 0) + router.estimate_cost("strong", prompt_chars, 800)
     if projected > settings.TRIAGE_MAX_COST_USD:
         return "finalize"  # over budget: finalize rails will hold risky verdicts for humans
     return "strong_triage"
 
 
+def _map_techniques(rule: dict | None, model_ids: list[str]) -> list[dict]:
+    """Rule techniques first, then the model's. Model IDs must be well-formed; once the full
+    ATT&CK catalogue is imported they must also exist in it (blocks hallucinated IDs)."""
+    from detection.attack import resolve
+    from detection.models import AttackTechnique
+
+    strict = AttackTechnique.objects.exists()
+    rule_ids = [t["id"] for t in (rule or {}).get("techniques", [])]
+    mapped = resolve(rule_ids, keep_unknown=True)
+    seen = {t["id"] for t in mapped}
+    for t in resolve(model_ids, keep_unknown=not strict):
+        if t["id"] not in seen:
+            mapped.append(t)
+            seen.add(t["id"])
+    return mapped
+
+
 def node_finalize(state: TriageState) -> TriageState:
     final = dict(state.get("strong") or state["fast"])
+    final["mitre_techniques"] = _map_techniques(state.get("rule"), final.get("mitre_techniques", []))
     # Safety rail: never auto-close a critical alert as FP without the strong tier agreeing.
     if (state["alert"]["severity"] >= settings.TRIAGE_ESCALATION_SEVERITY
             and final["verdict"] == "false_positive" and not state.get("escalated")):
@@ -124,7 +168,9 @@ def build_graph():
     g.add_node("fast_triage", node_fast)
     g.add_node("strong_triage", node_strong)
     g.add_node("finalize", node_finalize)
-    g.set_entry_point("extract_iocs")
+    g.add_node("rule_context", node_rule_context)
+    g.set_entry_point("rule_context")
+    g.add_edge("rule_context", "extract_iocs")
     g.add_edge("extract_iocs", "enrich")
     g.add_edge("enrich", "recall")
     g.add_edge("recall", "fast_triage")
