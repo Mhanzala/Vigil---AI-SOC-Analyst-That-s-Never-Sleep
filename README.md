@@ -36,6 +36,8 @@ Real models: set `LLM_FAST_MODEL=anthropic:<model>` / `LLM_STRONG_MODEL=...` (or
 
 ## Tests
 
+![CI](https://github.com/Mhanzala/Vigil---AI-SOC-Analyst-That-s-Never-Sleep/actions/workflows/ci.yml/badge.svg)
+
 ```bash
 pip install -r requirements.txt && pytest
 ```
