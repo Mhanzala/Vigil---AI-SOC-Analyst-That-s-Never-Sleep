@@ -29,6 +29,7 @@ INSTALLED_APPS = [
     "enrichment",
     "llm",
     "triage",
+    "memory",
 ]
 
 MIDDLEWARE = [
@@ -114,3 +115,11 @@ TRIAGE_ESCALATION_CONFIDENCE = float(os.getenv("TRIAGE_ESCALATION_CONFIDENCE", "
 TRIAGE_ESCALATION_SEVERITY = int(os.getenv("TRIAGE_ESCALATION_SEVERITY", "5"))
 # Hard per-alert budget in USD; strong tier is skipped if it would exceed it.
 TRIAGE_MAX_COST_USD = float(os.getenv("TRIAGE_MAX_COST_USD", "0.05"))
+
+# --- Alert memory (pgvector) ----------------------------------------------
+# "hash" = free offline embedder; or "openai:text-embedding-3-small" (requested at EMBEDDING_DIM).
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "hash")
+EMBEDDING_DIM = 256  # fixed: matches the vector(256) column
+MEMORY_TOP_K = int(os.getenv("MEMORY_TOP_K", "3"))
+MEMORY_MIN_SIMILARITY = float(os.getenv("MEMORY_MIN_SIMILARITY", "0.8"))
+MEMORY_SCAN_LIMIT = 5000  # non-Postgres fallback only
