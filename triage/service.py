@@ -1,3 +1,4 @@
+import logging
 from decimal import Decimal
 
 from django.db import transaction
@@ -5,6 +6,8 @@ from django.db import transaction
 from alerts.models import Alert, Enrichment, TriageResult
 
 from .graph import GRAPH
+
+log = logging.getLogger(__name__)
 
 
 def run_triage(alert: Alert) -> TriageResult:
@@ -36,9 +39,16 @@ def run_triage(alert: Alert) -> TriageResult:
                 mitre_techniques=final["mitre_techniques"], escalated=state.get("escalated", False),
                 model_path=state.get("model_path", []),
                 total_cost_usd=Decimal(str(round(state.get("cost_usd", 0), 6))),
+                precedents=state.get("precedents", []),
             ),
         )
         alert.status = Alert.Status.TRIAGED
         alert.error = ""
         alert.save(update_fields=["status", "error", "updated_at"])
+    try:
+        from memory.store import remember
+
+        remember(alert, model_verdict=result.verdict)
+    except Exception:  # noqa: BLE001
+        log.exception("Could not store memory for alert %s", alert.id)
     return result

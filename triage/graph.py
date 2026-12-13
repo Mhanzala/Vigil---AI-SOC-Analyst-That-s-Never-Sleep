@@ -1,10 +1,11 @@
 """LangGraph triage loop.
 
-    extract_iocs -> enrich -> fast_triage --(confident)--> finalize
+    extract_iocs -> enrich -> recall -> fast_triage --(confident)--> finalize
                                          \\--(unsure / high severity, within budget)--> strong_triage -> finalize
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, TypedDict
 
 from django.conf import settings
@@ -15,6 +16,8 @@ from enrichment.providers import enrich_iocs
 from llm import router
 
 from .prompts import SYSTEM, build_user_prompt, parse_verdict
+
+log = logging.getLogger(__name__)
 
 
 class TriageState(TypedDict, total=False):
@@ -27,7 +30,7 @@ class TriageState(TypedDict, total=False):
     cost_usd: float
     model_path: list[str]
     escalated: bool
-    escalation_reason: str
+    precedents: list[dict]
 
 
 def node_extract(state: TriageState) -> TriageState:
@@ -47,8 +50,27 @@ def node_enrich(state: TriageState) -> TriageState:
     ]}
 
 
+def node_recall(state: TriageState) -> TriageState:
+    """Pull analyst-confirmed verdicts on similar past alerts (pgvector)."""
+    from types import SimpleNamespace
+
+    from memory.store import recall
+
+    a = state["alert"]
+    view = SimpleNamespace(id=a.get("id"), source=a["source"], rule_id=a.get("rule_id", ""),
+                           title=a["title"], description=a.get("description", ""))
+    try:
+        hits = recall(view)
+    except Exception:  # noqa: BLE001 - memory is an aid, never a blocker
+        log.exception("Recall failed for alert %s", a.get("id"))
+        hits = []
+    return {"precedents": [{"alert_id": h.alert_id, "title": h.title, "verdict": h.verdict,
+                            "similarity": round(h.similarity, 3)} for h in hits]}
+
+
 def _run_tier(state: TriageState, tier: str, first_pass: dict | None = None) -> tuple[dict, float, str]:
-    prompt = build_user_prompt(state["alert"], state.get("enrichments", []), first_pass)
+    prompt = build_user_prompt(state["alert"], state.get("enrichments", []), first_pass,
+                               precedents=state.get("precedents", []))
     resp = router.complete(tier, SYSTEM, prompt, alert_id=state["alert"].get("id"))
     return parse_verdict(resp.text), resp.cost_usd, resp.spec
 
@@ -76,7 +98,8 @@ def should_escalate(state: TriageState) -> str:
         reasons.append("critical severity not confirmed malicious")
     if not reasons:
         return "finalize"
-    prompt_chars = len(build_user_prompt(state["alert"], state.get("enrichments", []), fast)) + len(SYSTEM)
+    prompt_chars = len(build_user_prompt(state["alert"], state.get("enrichments", []), fast,
+                                         precedents=state.get("precedents", []))) + len(SYSTEM)
     projected = state.get("cost_usd", 0) + router.estimate_cost("strong", prompt_chars, 800)
     if projected > settings.TRIAGE_MAX_COST_USD:
         return "finalize"  # over budget: finalize rails will hold risky verdicts for humans
@@ -97,12 +120,14 @@ def build_graph():
     g = StateGraph(TriageState)
     g.add_node("extract_iocs", node_extract)
     g.add_node("enrich", node_enrich)
+    g.add_node("recall", node_recall)
     g.add_node("fast_triage", node_fast)
     g.add_node("strong_triage", node_strong)
     g.add_node("finalize", node_finalize)
     g.set_entry_point("extract_iocs")
     g.add_edge("extract_iocs", "enrich")
-    g.add_edge("enrich", "fast_triage")
+    g.add_edge("enrich", "recall")
+    g.add_edge("recall", "fast_triage")
     g.add_conditional_edges("fast_triage", should_escalate,
                             {"strong_triage": "strong_triage", "finalize": "finalize"})
     g.add_edge("strong_triage", "finalize")

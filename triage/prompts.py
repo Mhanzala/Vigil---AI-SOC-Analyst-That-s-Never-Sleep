@@ -20,6 +20,8 @@ Rules:
 - Base your verdict on evidence. Threat-intel scores are 0 (clean) to 1 (malicious).
 - Be calibrated: confidence is your probability that the verdict is correct.
 - Map to MITRE ATT&CK technique IDs only when clearly supported.
+- "Analyst-confirmed precedents" are past alerts a human reviewed. Weigh them heavily when
+  very similar, but fresh threat intel showing malicious activity overrides a benign precedent.
 
 Respond with ONLY a JSON object:
 {"verdict": str, "confidence": float, "priority": int 1-5, "summary": str (<=2 sentences, plain English),
@@ -40,7 +42,7 @@ def _fence(s: str) -> str:
 
 
 def build_user_prompt(alert: dict, enrichments: list[dict], first_pass: dict | None = None,
-                      raw_char_limit: int = 4000) -> str:
+                      raw_char_limit: int = 4000, precedents: list[dict] | None = None) -> str:
     scores = [e["malicious_score"] for e in enrichments if e.get("malicious_score") is not None]
     max_score = f"{max(scores):.2f}" if scores else "none"
     intel = "\n".join(
@@ -60,6 +62,13 @@ def build_user_prompt(alert: dict, enrichments: list[dict], first_pass: dict | N
         intel,
         f"MAX_INTEL_SCORE: {max_score}",
     ]
+    precedents = precedents or []
+    if precedents:
+        parts.append("Analyst-confirmed precedents (most similar first):")
+        parts += [f"- {p['verdict']} (similarity {p['similarity']:.2f}): "
+                  f"{_fence(p['title'])[:200]}" for p in precedents]
+        top = precedents[0]
+        parts.append(f"TOP_PRECEDENT: {top['verdict']} {top['similarity']:.2f}")
     if first_pass:
         parts.append(ESCALATION_NOTE.format(first_pass=json.dumps(first_pass, indent=1)))
     return "\n".join(parts)

@@ -96,9 +96,13 @@ class MockProvider(LLMProvider):
         m = re.search(r"MAX_INTEL_SCORE:\s*([0-9.]+|none)", user)
         score = None if not m or m.group(1) == "none" else float(m.group(1))
         strong = self.model != "fast"
+        prec = re.search(r"TOP_PRECEDENT:\s*(\w+)\s+([0-9.]+)", user)
         if score is not None and score >= 0.7:
             out = dict(verdict="true_positive", confidence=0.92, priority=4,
                        summary="Indicator is flagged malicious by threat intel.")
+        elif prec and float(prec.group(2)) >= 0.9:
+            out = dict(verdict=prec.group(1), confidence=0.9, priority=2,
+                       summary="Matches an analyst-confirmed precedent.")
         elif score is not None and score <= 0.1:
             out = dict(verdict="false_positive", confidence=0.86, priority=1,
                        summary="Indicators are clean or known-benign.")
