@@ -7,6 +7,7 @@ Automated first-line triage of security alerts. Alerts come in from a SIEM/EDR w
 ```
 POST /api/alerts/ingest ──► Celery: triage_alert
   extract_iocs ─► enrich (VirusTotal · AbuseIPDB · GreyNoise, Redis-cached)
+              ─► recall (pgvector: analyst-confirmed similar alerts)
               ─► fast_triage ─┬─ confident ───────────────────────► finalize
                               └─ unsure / critical, within budget ─► strong_triage ─► finalize
 ```
@@ -20,6 +21,22 @@ Safety rails:
 - Alert content is fenced as untrusted data, because log content can be written by an attacker to try prompt injection.
 - Unparseable model output becomes `needs_review`.
 - A critical alert is never auto-closed as a false positive unless the strong tier has agreed.
+
+## Learning from analysts
+
+Analysts confirm or override each verdict with `POST /api/alerts/<id>/feedback`
+(`{"verdict": "false_positive", "analyst": "name", "note": "..."}`). The verdicts they confirm become
+**precedents**. When a similar alert arrives later, Vigil finds the closest confirmed cases (by cosine
+similarity, using an HNSW index in pgvector) and shows them to the model. A repeat of a known-benign
+alert is then settled by the cheap tier, with no escalation.
+
+- Only analyst-confirmed verdicts are recalled. Vigil never learns from its own unreviewed guesses.
+- Volatile values (IPs, hashes, URLs, long numbers) are masked before embedding, so "same behaviour,
+  different IP" still counts as a match.
+- Fresh malicious threat intel always overrides a benign precedent.
+
+`GET /api/metrics` returns agreement rate, **missed threats** (real attacks Vigil called benign),
+false alarms, escalation rate, auto-closable rate and average cost per alert.
 
 ## Run
 
@@ -52,12 +69,12 @@ The tests run fully offline using a mock model and fake intel provider. They cov
 | `enrichment` | IOC extraction (refanging, private-IP filtering), intel providers |
 | `llm` | Provider abstraction, tier router, `LLMCall` cost ledger |
 | `triage` | Prompts, verdict parsing, LangGraph graph, persistence |
+| `memory` | Alert embeddings, pgvector store, precedent recall |
 
 ## Next
 
-1. pgvector embeddings of triaged alerts to retrieve similar past verdicts (few-shot memory + analyst feedback loop)
-2. Analyst feedback endpoint (agree/override) feeding accuracy metrics
-3. Sigma rule context injected into prompts
-4. Connectors: Wazuh, Microsoft Sentinel, Elastic
-5. Dashboard (queue, verdict mix, cost per alert, escalation rate)
-6. Multi-tenant orgs + API keys per tenant
+1. ~~pgvector memory + analyst feedback loop~~ (v0.2.0)
+2. Sigma rule context injected into prompts
+3. Connectors: Wazuh, Microsoft Sentinel, Elastic
+4. Dashboard (queue, verdict mix, cost per alert, escalation rate)
+5. Multi-tenant orgs + API keys per tenant

@@ -12,3 +12,17 @@ One entry per working session: what was built, why, and what was learned.
 - *Fail safe, not silent:* unparseable output becomes `needs_review`, and critical alerts are never auto-closed as false positives without the strong tier agreeing.
 
 **Next:** pgvector memory of past verdicts and an analyst feedback loop.
+
+## 2026-12-13: Analyst feedback and alert memory (v0.2.0)
+
+**Built:** a feedback loop. Analysts confirm or override verdicts. Confirmed alerts are embedded and stored in pgvector, and similar confirmed cases are recalled as precedents when new alerts arrive.
+
+**Why it matters:** most SOC noise repeats, with the same benign backup job firing the same rule night after night. Once an analyst has closed it once, Vigil should close the next one cheaply and with confidence. In tests, a repeat alert went from fast + strong tier to fast tier alone, at a lower cost.
+
+**Key decisions:**
+- *Recall only confirmed verdicts.* If Vigil learned from its own unreviewed outputs, any mistake would reinforce itself. Human-confirmed ground truth is the only thing it learns from.
+- *Mask volatile values before embedding.* IPs, hashes and URLs change between instances of the same behaviour, so masking them makes similarity reflect behaviour rather than indicators.
+- *Intel beats memory.* A benign precedent can never outweigh fresh evidence of malicious infrastructure.
+- *Measure missed threats first.* Agreement rate alone hides the costly error: a real attack closed as benign. The metrics API reports it separately.
+
+**Next:** Sigma rule context in prompts, mapped to MITRE ATT&CK.

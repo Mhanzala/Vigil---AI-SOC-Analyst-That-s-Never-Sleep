@@ -2,6 +2,18 @@
 
 All notable changes to Vigil are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-13
+
+### Added
+- Analyst feedback API (`POST /api/alerts/<id>/feedback`) to confirm or override verdicts.
+- Alert memory: embeddings stored in pgvector (HNSW, cosine) with a portable fallback.
+- `recall` step in the triage graph: analyst-confirmed similar alerts are given to the model as precedents.
+- Metrics API (`GET /api/metrics`): agreement rate, missed threats, false alarms, escalation and cost.
+- CI job that runs the full suite on Postgres + pgvector.
+
+### Changed
+- Triage results now record which precedents were used.
+
 ## [0.1.0] - 2026-12-13
 
 ### Added
